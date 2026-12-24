@@ -35,8 +35,6 @@ on:
       - 'scripts/glx_runtime_sweep.py'
       - 'scripts/stringify_shader.py'
       - 'tests/glx/**'
-  schedule:
-    - cron: '35 4 * * 1'
   workflow_dispatch:
     inputs:
       run_runtime_sweep:
@@ -202,7 +200,7 @@ jobs:
 
   glx-runtime-sweep:
     name: GLx runtime sweep
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_runtime_sweep)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_runtime_sweep
     runs-on: ${{ fromJSON(inputs.runtime_runner_labels || vars.FNQ3_GLX_RUNTIME_RUNNER_LABELS || '["self-hosted","glx"]') }}
     steps:
       - uses: actions/checkout@v6
@@ -210,7 +208,7 @@ jobs:
       - name: Validate runtime inputs
         shell: python
         env:
-          FNQ3_GLX_RUNTIME_GATE: ${{ github.event_name == 'schedule' && 'rc-parity' || inputs.runtime_gate }}
+          FNQ3_GLX_RUNTIME_GATE: ${{ inputs.runtime_gate }}
           FNQ3_GLX_PROOF_DIR: ${{ inputs.proof_dir || vars.FNQ3_GLX_PROOF_DIR }}
           FNQ3_GLX_RUNTIME_EXE: ${{ inputs.runtime_exe || vars.FNQ3_GLX_RUNTIME_EXE }}
           FNQ3_GLX_RUNTIME_BASEPATH: ${{ inputs.runtime_basepath || vars.FNQ3_GLX_RUNTIME_BASEPATH }}
@@ -284,8 +282,8 @@ jobs:
       - name: Run GLx runtime gate
         shell: python
         env:
-          FNQ3_GLX_RUNTIME_GATE: ${{ github.event_name == 'schedule' && 'rc-parity' || inputs.runtime_gate }}
-          FNQ3_GLX_PROOF_PLATFORM: ${{ github.event_name == 'schedule' && (vars.FNQ3_GLX_PROOF_PLATFORM || 'linux-x86_64') || inputs.proof_platform }}
+          FNQ3_GLX_RUNTIME_GATE: ${{ inputs.runtime_gate }}
+          FNQ3_GLX_PROOF_PLATFORM: ${{ inputs.proof_platform }}
           FNQ3_GLX_PROOF_DIR: ${{ inputs.proof_dir || vars.FNQ3_GLX_PROOF_DIR }}
           FNQ3_GLX_RUNTIME_EXE: ${{ inputs.runtime_exe || vars.FNQ3_GLX_RUNTIME_EXE }}
           FNQ3_GLX_RUNTIME_BASEPATH: ${{ inputs.runtime_basepath || vars.FNQ3_GLX_RUNTIME_BASEPATH }}
@@ -386,7 +384,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: glx-runtime-sweep-${{ github.event_name == 'schedule' && 'rc-parity' || inputs.runtime_gate }}
+          name: glx-runtime-sweep-${{ inputs.runtime_gate }}
           path: .tmp/glx-runtime-sweeps
           if-no-files-found: error
           retention-days: 30
