@@ -118,6 +118,10 @@ on:
         default: '0.20'
         type: string
 
+concurrency:
+  group: ci-glx-verification-${{ github.event_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   glx-logic-tests:
     name: GLx Meson logic and boundary tests

@@ -114,6 +114,10 @@ on:
         default: ''
         type: string
 
+concurrency:
+  group: ci-vulkan-verification-${{ github.event_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   vulkan-renderer-build:
     name: Vulkan-family Meson renderer build (${{ matrix.renderer }})

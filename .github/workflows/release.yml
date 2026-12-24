@@ -13,6 +13,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ci-release-${{ github.event_name }}-${{ (github.event_name == 'push' && github.ref_type == 'branch') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -29,9 +33,6 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-
-      - name: Fetch tags
-        run: git fetch --force --tags origin
 
       - name: Resolve release metadata
         id: meta
@@ -422,9 +423,6 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-
-      - name: Fetch tags
-        run: git fetch --force --tags origin
 
       # release.py ships .install/README.html, which is generated from the
       # stamped version, so it has to be re-rendered after stamping or the
