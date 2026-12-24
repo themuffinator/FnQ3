@@ -1,0 +1,40 @@
+name: Native compiler cache
+description: Reuse compiler output within a toolchain and target
+inputs:
+  target:
+    required: true
+    description: Build job, compiler and target architecture
+runs:
+  using: composite
+  steps:
+    - name: Set local cache limits
+      id: scope
+      shell: bash
+      run: |
+        echo "SCCACHE_DIR=$RUNNER_TEMP/native-objects" >> "$GITHUB_ENV"
+        echo "SCCACHE_CACHE_SIZE=400M" >> "$GITHUB_ENV"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Set up sccache
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: v0.16.0
+
+    # Refresh once per week. The compiler checks individual input hashes.
+    - name: Restore compiler objects
+      if: github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+      uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      with:
+        path: ${{ runner.temp }}/native-objects
+        key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.scope.outputs.week }}
+        restore-keys: |
+          native-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-
+
+    - name: Refresh compiler objects on the default branch
+      if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      with:
+        path: ${{ runner.temp }}/native-objects
+        key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.scope.outputs.week }}
+        restore-keys: |
+          native-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-

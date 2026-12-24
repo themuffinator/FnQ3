@@ -35,6 +35,7 @@ on:
       - 'scripts/glx_runtime_sweep.py'
       - 'scripts/stringify_shader.py'
       - 'tests/glx/**'
+  workflow_call:
   workflow_dispatch:
     inputs:
       run_runtime_sweep:
@@ -125,6 +126,7 @@ concurrency:
 jobs:
   glx-logic-tests:
     name: GLx Meson logic and boundary tests
+    timeout-minutes: 120
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -155,6 +157,7 @@ jobs:
 
   glx-gate-plans:
     name: GLx RC gate plans
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -200,11 +203,12 @@ jobs:
           name: glx-gate-plans
           path: .tmp/glx-gate-plans
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
 
   glx-runtime-sweep:
     name: GLx runtime sweep
     if: github.event_name == 'workflow_dispatch' && inputs.run_runtime_sweep
+    timeout-minutes: 300
     runs-on: ${{ fromJSON(inputs.runtime_runner_labels || vars.FNQ3_GLX_RUNTIME_RUNNER_LABELS || '["self-hosted","glx"]') }}
     steps:
       - uses: actions/checkout@v6

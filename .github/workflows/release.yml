@@ -12,6 +12,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      validation_only:
+        description: Run all build and regression jobs without publishing
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-release-${{ github.event_name }}-${{ (github.event_name == 'push' && github.ref_type == 'branch') && github.ref || github.run_id }}
@@ -19,8 +24,10 @@ concurrency:
 
 jobs:
   prepare:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     outputs:
+      tier: ${{ steps.coverage.outputs.tier }}
       build_number: ${{ steps.meta.outputs.build_number }}
       build_date: ${{ steps.meta.outputs.build_date }}
       base_version: ${{ steps.meta.outputs.base_version }}
@@ -34,6 +41,35 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Choose platform coverage
+        id: coverage
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import PurePosixPath
+          env = os.environ
+          tier = 'full'
+          base = env.get('BASE_SHA', '')
+          if env['EVENT'] == 'push' and base and base.strip('0'):
+              diff = subprocess.run(['git', 'diff', '--no-renames', '--name-only', '-z',
+                                     base, 'HEAD', '--'], capture_output=True)
+              paths = [os.fsdecode(p) for p in diff.stdout.split(b'\0') if p]
+              if diff.returncode == 0 and paths:
+                  if all((p.startswith('docs/') or '/' not in p)
+                         and PurePosixPath(p).suffix.lower() in {'.md', '.rst'} for p in paths):
+                      tier = 'docs'
+                  elif all(p.startswith(('code/render', 'code/client/', 'code/ui/', 'code/sdl/',
+                                         'code/win32/', 'code/windows/', 'code/sound/')) for p in paths):
+                      tier = 'native'
+          with open(env['GITHUB_OUTPUT'], 'a') as stream:
+              print('tier=' + tier, file=stream)
+          with open(env['GITHUB_STEP_SUMMARY'], 'a') as stream:
+              print('Platform coverage — ' + tier, file=stream)
+          PY
       - name: Resolve release metadata
         id: meta
         run: |
@@ -50,6 +86,8 @@ jobs:
   windows-msys32:
     needs: [prepare]
     name: Build Windows-msys32 ${{ matrix.arch }}
+    timeout-minutes: 180
+    if: needs.prepare.outputs.tier != 'docs'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -66,6 +104,7 @@ jobs:
 
       - uses: msys2/setup-msys2@v2
         with:
+          cache: true
           msystem: ${{ matrix.msystem }}
           update: true
           install: git
@@ -116,6 +155,7 @@ jobs:
         run: python scripts/check_windows_dll_deps.py bin
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-mingw-${{ matrix.arch }}
           path: bin
@@ -125,6 +165,8 @@ jobs:
   windows-msvc:
     needs: [prepare]
     name: Build Windows-MSVC ${{ matrix.arch }}
+    timeout-minutes: 180
+    if: needs.prepare.outputs.tier != 'docs'
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -161,6 +203,10 @@ jobs:
       # linked into a package that ships no runtime libraries, and the static
       # CRT removes the Visual C++ redistributable from the player's side of
       # the deal. The dependency check below is the backstop.
+      - name: Restore native compiler cache
+        uses: ./.github/actions/native-cache
+        with:
+          target: windows-msvc
       - name: Build
         shell: cmd
         run: |
@@ -183,6 +229,7 @@ jobs:
         run: python scripts/check_windows_dll_deps.py bin
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-msvc-${{ matrix.pkg_suffix }}
           path: bin
@@ -192,6 +239,7 @@ jobs:
   meson-validation:
     needs: [prepare]
     name: Meson build validation
+    timeout-minutes: 180
     runs-on: ubuntu-24.04
     steps:
       - name: Install tools
@@ -220,11 +268,13 @@ jobs:
         run: meson compile -C meson/build
 
       - name: Run Meson tests
-        run: meson test -C meson/build --print-errorlogs
+        run: meson test -C meson/build --no-rebuild --print-errorlogs
 
   ubuntu-x86:
     needs: [prepare]
     name: Build Ubuntu ${{ matrix.arch }}
+    timeout-minutes: 180
+    if: needs.prepare.outputs.tier != 'docs'
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:20.04
@@ -274,6 +324,7 @@ jobs:
         run: python3 scripts/verify_release_layout.py bin
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: linux-${{ matrix.arch }}
           path: bin
@@ -283,6 +334,8 @@ jobs:
   ubuntu-arm64:
     needs: [prepare]
     name: Build Ubuntu arm64
+    timeout-minutes: 180
+    if: needs.prepare.outputs.tier != 'docs'
     runs-on: ubuntu-22.04-arm
     container:
       image: ubuntu:20.04
@@ -315,6 +368,7 @@ jobs:
         run: python3 scripts/verify_release_layout.py bin
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: linux-arm64
           path: bin
@@ -324,6 +378,8 @@ jobs:
   macos-x86:
     needs: [prepare]
     name: Build macOS ${{ matrix.arch }}
+    timeout-minutes: 180
+    if: needs.prepare.outputs.tier != 'docs'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -373,6 +429,7 @@ jobs:
         run: python3 scripts/verify_release_layout.py bin
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: macos-${{ matrix.arch }}
           path: bin
@@ -380,8 +437,9 @@ jobs:
           retention-days: 5
 
   push-build-validation:
-    if: github.event_name == 'push' && always()
+    if: always() && (github.event_name == 'push' || inputs.validation_only)
     needs: [prepare, windows-msys32, windows-msvc, meson-validation, ubuntu-x86, ubuntu-arm64, macos-x86]
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - name: Check platform build results
@@ -394,10 +452,16 @@ jobs:
           import sys
 
           needs = json.loads(os.environ["NEEDS_JSON"])
+          tier = needs["prepare"].get("outputs", {}).get("tier", "full")
+          optional = set()
+          if tier == "docs":
+              optional.update(['windows-msys32', 'windows-msvc', 'ubuntu-x86', 'ubuntu-arm64', 'macos-x86'])
+          elif tier == "native":
+              optional.add("linux-cross-regression")
           failed = {
               name: data["result"]
               for name, data in needs.items()
-              if data["result"] != "success"
+              if data["result"] != "success" and not (name in optional and data["result"] == "skipped")
           }
 
           if failed:
@@ -405,12 +469,13 @@ jobs:
                   print(f"{name}: {result}")
               sys.exit(1)
 
-          print("All push build validations passed.")
+          print(f"All selected build validations passed ({tier}).")
           PY
 
   publish:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.validation_only
     needs: [prepare, windows-msys32, windows-msvc, meson-validation, ubuntu-x86, ubuntu-arm64, macos-x86]
+    timeout-minutes: 180
     runs-on: ubuntu-latest
     permissions:
       contents: write

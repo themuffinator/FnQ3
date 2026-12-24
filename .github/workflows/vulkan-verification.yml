@@ -81,6 +81,7 @@ on:
       - 'tests/rtx_surface_light_source_tests.py'
       - 'tests/static_map_lights_source_tests.py'
       - 'tests/vulkan/**'
+  workflow_call:
   workflow_dispatch:
     inputs:
       run_runtime_sweep:
@@ -121,6 +122,7 @@ concurrency:
 jobs:
   vulkan-renderer-build:
     name: Vulkan-family Meson renderer build (${{ matrix.renderer }})
+    timeout-minutes: 120
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -213,6 +215,7 @@ jobs:
 
   vulkan-gate-plans:
     name: Vulkan RC gate plans
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -259,11 +262,12 @@ jobs:
             .tmp/vk-gate-plans
             .tmp/rtx-gate-plans
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
 
   vulkan-runtime-sweep:
     name: Vulkan-family runtime sweep
     if: github.event_name == 'workflow_dispatch' && inputs.run_runtime_sweep
+    timeout-minutes: 300
     runs-on: ${{ fromJSON(inputs.runtime_runner_labels || '["self-hosted","vulkan"]') }}
     steps:
       - uses: actions/checkout@v6

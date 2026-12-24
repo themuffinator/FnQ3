@@ -1,0 +1,23 @@
+name: Platform checks
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Checks to run without publishing a release
+        type: choice
+        options: [all, glx, vulkan]
+        default: all
+  workflow_call:
+    inputs:
+      suite:
+        type: string
+        default: all
+permissions:
+  contents: read
+jobs:
+  glx:
+    if: inputs.suite == 'all' || inputs.suite == 'glx'
+    uses: ./.github/workflows/glx-verification.yml
+  vulkan:
+    if: inputs.suite == 'all' || inputs.suite == 'vulkan'
+    uses: ./.github/workflows/vulkan-verification.yml
