@@ -1,0 +1,38 @@
+name: Comment guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+  discussion_comment:
+    types: [created, edited]
+
+permissions: {}
+
+jobs:
+  moderate:
+    if: >-
+      github.event.comment.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.comment.author_association) &&
+      github.event.comment.user.id != (github.event.issue.user.id || github.event.discussion.user.id)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    concurrency:
+      group: comment-guard-${{ github.event_name }}-${{ github.event.comment.id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      # Both comment events run on the default branch. Never check out a PR head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/comment_guard.py
+          sparse-checkout-cone-mode: false
+      - name: Check comment and warn readers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/comment_guard.py
